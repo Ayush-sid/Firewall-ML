@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TrafficFlowEvent",
+  "description": "Windowed network traffic summary emitted by the C packet engine over Unix Domain Socket (JSONL).",
+  "type": "object",
+  "required": [
+    "src_ip",
+    "dst_ip",
+    "protocol",
+    "dst_port",
+    "packet_count",
+    "syn_count",
+    "bytes"
+  ],
+  "properties": {
+    "src_ip": {
+      "type": "string",
+      "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
+    },
+    "dst_ip": {
+      "type": "string",
+      "pattern": "^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}$"
+    },
+    "protocol": {
+      "type": "string",
+      "enum": ["TCP", "UDP", "ICMP", "OTHER"]
+    },
+    "dst_port": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "packet_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "syn_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ack_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "rst_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "fin_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "unique_dst_ports": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "window_sec": {
+      "type": "number",
+      "minimum": 0.1
+    },
+    "packet_rate": {
+      "type": "number",
+      "minimum": 0
+    },
+    "byte_rate": {
+      "type": "number",
+      "minimum": 0
+    },
+    "syn_rate": {
+      "type": "number",
+      "minimum": 0
+    },
+    "timestamp": {
+      "type": "number"
+    }
+  },
+  "additionalProperties": true
+}

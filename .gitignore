@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pydeps/
+data/
+*.egg-info/
+
+# C / CMake build artifacts
+build/
+src/c_engine/build/
+*.o
+*.so
+*.a
+
+# Runtime data & logs
+*.db
+*.db-journal
+*.sock
+*.log
+/tmp/ai_firewall.sock
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store

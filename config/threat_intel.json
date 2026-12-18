@@ -1,0 +1,27 @@
+{
+  "description": "Local threat intelligence feed (malicious IP addresses and CIDRs for reputation analysis)",
+  "updated_at": "2026-12-17T00:00:00Z",
+  "indicators": [
+    {
+      "indicator": "198.51.100.42",
+      "type": "ip",
+      "category": "Scanner",
+      "source": "local_seed_feed",
+      "confidence": 0.95
+    },
+    {
+      "indicator": "203.0.113.66",
+      "type": "ip",
+      "category": "SYNFlood",
+      "source": "local_seed_feed",
+      "confidence": 0.9
+    },
+    {
+      "indicator": "192.0.2.0/24",
+      "type": "cidr",
+      "category": "MaliciousRange",
+      "source": "local_seed_feed",
+      "confidence": 0.85
+    }
+  ]
+}

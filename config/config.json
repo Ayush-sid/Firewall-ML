@@ -1,0 +1,84 @@
+{
+  "engine": {
+    "interface": "lo",
+    "socket_path": "/tmp/ai_firewall.sock",
+    "window_seconds": 5,
+    "snaplen": 128,
+    "promiscuous": false,
+    "bpf_filter": "ip"
+  },
+  "database": {
+    "path": "data/firewall.db"
+  },
+  "models": {
+    "isolation_forest_path": "models/isolation_forest.pkl",
+    "classifier_path": "models/classifier.pkl",
+    "classifier_type": "random_forest",
+    "contamination": 0.05,
+    "anomaly_threshold": 0.6
+  },
+  "detection": {
+    "signature": {
+      "port_scan_unique_ports_threshold": 10,
+      "syn_flood_syn_threshold": 50,
+      "syn_flood_ack_ratio_max": 0.25,
+      "icmp_flood_packet_threshold": 150
+    },
+    "statistical": {
+      "packet_rate_threshold": 100.0,
+      "byte_rate_threshold": 500000.0,
+      "syn_rate_threshold": 40.0,
+      "zscore_threshold": 3.0,
+      "min_baseline_samples": 10
+    },
+    "reputation": {
+      "feed_paths": [
+        "config/threat_intel.json"
+      ],
+      "blocked_ips": [
+        "198.51.100.42",
+        "203.0.113.66"
+      ],
+      "blocked_cidrs": [
+        "192.0.2.0/24"
+      ]
+    },
+    "behavioural": {
+      "history_window_size": 12,
+      "sustained_alert_windows": 3,
+      "rate_spike_multiplier": 2.5,
+      "port_growth_threshold": 8
+    },
+    "hybrid": {
+      "alert_score_threshold": 0.45,
+      "block_score_threshold": 0.75,
+      "weights": {
+        "signature": 0.25,
+        "statistical": 0.15,
+        "anomaly": 0.15,
+        "classification": 0.20,
+        "reputation": 0.15,
+        "behavioural": 0.10
+      }
+    }
+  },
+  "firewall": {
+    "alert_only": true,
+    "dry_run": false,
+    "table_name": "ai_firewall",
+    "chain_name": "input",
+    "set_name": "blocked_ips",
+    "block_duration_seconds": 300,
+    "cleanup_interval_seconds": 15,
+    "allowlist": [
+      "127.0.0.0/8",
+      "169.254.0.0/16",
+      "::1"
+    ],
+    "management_ips": []
+  },
+  "adaptive_learning": {
+    "min_feedback_samples": 5,
+    "false_positive_weight": 2.0
+  }
+}
