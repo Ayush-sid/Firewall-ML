@@ -44,5 +44,5 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # 4. Launch Streamlit dashboard
-echo "[start.sh] Starting Streamlit dashboard..."
-exec "$STREAMLIT_BIN" run src/python/dashboard.py
+echo "[start.sh] Starting Streamlit dashboard on http://localhost:8501 ..."
+exec "$STREAMLIT_BIN" run src/python/dashboard.py --global.developmentMode false --server.port 8501 --server.address 127.0.0.1
