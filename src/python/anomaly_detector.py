@@ -11,7 +11,8 @@ import joblib
 import numpy as np
 from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.metrics import accuracy_score
-from sklearn.preprocessing import LabelEncoder, StandardScaler
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer, LabelEncoder, StandardScaler
 
 try:
     from xgboost import XGBClassifier
@@ -193,6 +194,7 @@ class HybridMLModels:
                 learning_rate=0.1,
                 subsample=0.9,
                 colsample_bytree=0.9,
+                tree_method="hist",
                 eval_metric="mlogloss",
                 random_state=42,
             )
@@ -234,8 +236,8 @@ class HybridMLModels:
         benign_mask = y == "Benign"
         X_benign = X[benign_mask] if np.any(benign_mask) else X
 
-        self.if_scaler = StandardScaler()
-        X_if_scaled = self.if_scaler.fit_transform(X_benign)
+        self.if_scaler = make_pipeline(FunctionTransformer(np.log1p), StandardScaler())
+        X_if_scaled = self.if_scaler.fit_transform(np.clip(X_benign, 0.0, None))
         self.isolation_forest = IsolationForest(
             n_estimators=150,
             contamination=self.contamination,
@@ -286,7 +288,7 @@ class HybridMLModels:
 
     def score_anomaly(self, features: List[float]) -> Dict[str, Any]:
         """Run Isolation Forest and return normalized suspiciousness signal in [0, 1]."""
-        X = np.asarray([features], dtype=np.float64)
+        X = np.clip(np.asarray([features], dtype=np.float64), 0.0, None)
         X_scaled = self.if_scaler.transform(X)
         raw_decision = float(self.isolation_forest.decision_function(X_scaled)[0])
         raw_pred = int(self.isolation_forest.predict(X_scaled)[0])  # -1 anomaly, 1 normal
@@ -333,7 +335,13 @@ class HybridMLModels:
                 "feedback_count": 0,
             }
 
-        X_base, y_base = _generate_bootstrap_dataset()
+        baseline_npz = Path("data/processed_baseline.npz")
+        if baseline_npz.exists():
+            data = np.load(baseline_npz, allow_pickle=False)
+            X_base = data["X"].astype(np.float64)
+            y_base = data["y"].astype(object)
+        else:
+            X_base, y_base = _generate_bootstrap_dataset()
         base_weights = np.ones(len(y_base), dtype=np.float64)
 
         fb_rows: List[List[float]] = []

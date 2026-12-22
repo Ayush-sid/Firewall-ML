@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import sys
 import time
@@ -94,6 +95,7 @@ def main() -> None:
                 proto_counts = df["protocol"].value_counts()
                 st.bar_chart(proto_counts)
 
+            df["hybrid_score"] = df["hybrid_score"].map(lambda x: f"{float(x) * 100:.1f}%")
             st.dataframe(
                 df[
                     [
@@ -136,7 +138,7 @@ def main() -> None:
                         "dst_port": a["dst_port"],
                         "category": a["attack_category"],
                         "severity": a["severity"],
-                        "score": a["hybrid_score"],
+                        "score": f"{float(a['hybrid_score']) * 100:.1f}%",
                         "status": a["status"],
                         "action": a["action_taken"],
                     }
@@ -179,7 +181,7 @@ def main() -> None:
             options = {
                 a["id"]: (
                     f"#{a['id']} | {a['src_ip']} -> {a['dst_ip']}:{a['dst_port']} "
-                    f"({a['attack_category']}, score={a['hybrid_score']:.2f})"
+                    f"({a['attack_category']}, score={float(a['hybrid_score']) * 100:.1f}%)"
                 )
                 for a in open_alerts
             }
@@ -284,6 +286,65 @@ def main() -> None:
 
     with tab_firewall:
         st.subheader("nftables Blocklist & Enforcement Audit Log")
+
+        st.markdown("**Suggested IPs to Block (from Open Suspicious Alerts)**")
+        active_ip_set = {b["ip"] for b in active_blocks}
+        open_alerts_fw = db.get_alerts(status="open", limit=200)
+        suggestions_map: Dict[str, Dict[str, Any]] = {}
+        for a in open_alerts_fw:
+            ip = a["src_ip"]
+            if ip in active_ip_set or firewall.is_allowlisted(ip):
+                continue
+            entry = suggestions_map.get(ip)
+            score = float(a["hybrid_score"])
+            reason_text = "; ".join(a.get("reasons", [])[:2]) or a["attack_category"]
+            if entry is None:
+                suggestions_map[ip] = {
+                    "src_ip": ip,
+                    "alert_count": 1,
+                    "max_score": score,
+                    "categories": {a["attack_category"]},
+                    "reason": reason_text,
+                }
+            else:
+                entry["alert_count"] += 1
+                entry["categories"].add(a["attack_category"])
+                if score > entry["max_score"]:
+                    entry["max_score"] = score
+                    entry["reason"] = reason_text
+
+        suggestions = sorted(
+            suggestions_map.values(),
+            key=lambda x: (x["max_score"], x["alert_count"]),
+            reverse=True,
+        )[:10]
+
+        if not suggestions:
+            st.info("No suggested IPs to block right now.")
+        else:
+            suggest_ttl = st.number_input(
+                "Suggested block TTL (seconds)",
+                min_value=30,
+                max_value=86400,
+                value=int(config.get("firewall", {}).get("block_duration_seconds", 300)),
+                key="suggest_ttl",
+            )
+            for s in suggestions:
+                sc1, sc2, sc3, sc4 = st.columns([2, 1, 3, 1])
+                sc1.markdown(f"**`{s['src_ip']}`**")
+                sc2.markdown(f"Score: `{s['max_score'] * 100:.1f}%` ({s['alert_count']} alerts)")
+                sc3.caption(f"{', '.join(sorted(s['categories']))} — {s['reason']}")
+                if sc4.button("Block", key=f"suggest_blk_{s['src_ip']}"):
+                    res = firewall.block_ip(
+                        s["src_ip"],
+                        reason=f"suggested_block: {s['reason']}",
+                        duration_seconds=int(suggest_ttl),
+                        force_enforce=True,
+                    )
+                    st.info(f"Result: {res}")
+                    st.rerun()
+
+        st.divider()
         col_blk, col_unblk = st.columns(2)
         with col_blk:
             with st.form("manual_block_form"):
@@ -312,7 +373,14 @@ def main() -> None:
 
         st.markdown("**Active Temporary Blocks**")
         if active_blocks:
-            st.dataframe(pd.DataFrame(active_blocks), use_container_width=True, hide_index=True)
+            blocks_df = pd.DataFrame(active_blocks)
+            blocks_df["blocked_at"] = blocks_df["blocked_at"].map(
+                lambda ts: datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M:%S")
+            )
+            blocks_df["expires_at"] = blocks_df["expires_at"].map(
+                lambda ts: datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M:%S")
+            )
+            st.dataframe(blocks_df, use_container_width=True, hide_index=True)
         else:
             st.info("No active blocks.")
 

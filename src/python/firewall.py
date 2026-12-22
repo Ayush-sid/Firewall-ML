@@ -290,8 +290,33 @@ class NftablesFirewall:
         now = time.time()
         with self._lock:
             self.expire_blocks(now)
+            merged: Dict[str, Dict[str, Any]] = {}
+
+            if self.db is not None:
+                # Reconstruct active blocks across processes/reruns from SQLite audit log
+                latest_by_ip: Dict[str, Dict[str, Any]] = {}
+                for ev in self.db.get_firewall_events(limit=500):
+                    if ev["action"] in ("block", "unblock", "expire_unblock") and ev["success"]:
+                        ip = ev["src_ip"]
+                        if ip not in latest_by_ip:
+                            latest_by_ip[ip] = ev
+                for ip, ev in latest_by_ip.items():
+                    exp = ev.get("expires_at")
+                    if ev["action"] == "block" and exp is not None and float(exp) > now:
+                        merged[ip] = {
+                            "ip": ip,
+                            "reason": ev["reason"],
+                            "blocked_at": float(ev["created_at"]),
+                            "expires_at": float(exp),
+                            "simulated": "dry_run" in str(ev.get("details", "")),
+                        }
+
+            for ip, info in self._active_blocks.items():
+                if info["expires_at"] > now:
+                    merged[ip] = dict(info)
+
             result: List[Dict[str, Any]] = []
-            for info in self._active_blocks.values():
+            for info in merged.values():
                 item = dict(info)
                 item["remaining_seconds"] = max(0, int(info["expires_at"] - now))
                 result.append(item)
