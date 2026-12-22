@@ -10,6 +10,11 @@
 static volatile sig_atomic_t g_running = 1;
 static pcap_t *g_pcap_handle = NULL;
 
+typedef struct {
+    traffic_stats_ctx_t *stats;
+    int link_type;
+} capture_ctx_t;
+
 static void handle_signal(int sig) {
     (void)sig;
     g_running = 0;
@@ -19,13 +24,13 @@ static void handle_signal(int sig) {
 }
 
 static void packet_callback(u_char *user, const struct pcap_pkthdr *hdr, const u_char *bytes) {
-    traffic_stats_ctx_t *ctx = (traffic_stats_ctx_t *)user;
+    capture_ctx_t *capture_ctx = (capture_ctx_t *)user;
     packet_meta_t meta;
 
-    if (parse_packet(bytes, hdr->caplen, hdr->len, &meta) == 0) {
-        stats_record_packet(ctx, &meta);
+    if (parse_packet(bytes, hdr->caplen, hdr->len, capture_ctx->link_type, &meta) == 0) {
+        stats_record_packet(capture_ctx->stats, &meta);
     }
-    stats_maybe_flush(ctx, time(NULL), 0);
+    stats_maybe_flush(capture_ctx->stats, time(NULL), 0);
 }
 
 static void print_usage(const char *prog) {
@@ -85,6 +90,28 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    int link_type = pcap_datalink(g_pcap_handle);
+    if (link_type < 0) {
+        fprintf(stderr, "[c_engine] Failed to get capture link type: %s\n",
+                pcap_geterr(g_pcap_handle));
+        pcap_close(g_pcap_handle);
+        g_pcap_handle = NULL;
+        return 1;
+    }
+#if defined(DLT_LINUX_SLL2)
+    if (link_type != DLT_EN10MB && link_type != DLT_LINUX_SLL &&
+        link_type != DLT_LINUX_SLL2) {
+#else
+    if (link_type != DLT_EN10MB && link_type != DLT_LINUX_SLL) {
+#endif
+        const char *link_name = pcap_datalink_val_to_name(link_type);
+        fprintf(stderr, "[c_engine] Unsupported capture link type: %s (%d)\n",
+                link_name ? link_name : "unknown", link_type);
+        pcap_close(g_pcap_handle);
+        g_pcap_handle = NULL;
+        return 1;
+    }
+
     if (bpf_filter && bpf_filter[0] != '\0') {
         struct bpf_program fp;
         if (pcap_compile(g_pcap_handle, &fp, bpf_filter, 1, PCAP_NETMASK_UNKNOWN) == 0) {
@@ -107,12 +134,20 @@ int main(int argc, char *argv[]) {
 
     traffic_stats_ctx_t stats_ctx;
     stats_init(&stats_ctx, socket_path, window_sec);
+    capture_ctx_t capture_ctx = {
+        .stats = &stats_ctx,
+        .link_type = link_type,
+    };
 
-    fprintf(stderr, "[c_engine] Capturing from %s -> socket %s (window=%ds)\n",
-            pcap_file ? pcap_file : iface, socket_path, window_sec);
+    const char *link_name = pcap_datalink_val_to_name(link_type);
+    fprintf(stderr, "[c_engine] Capturing from %s (link type %s) -> socket %s (window=%ds)\n",
+            pcap_file ? pcap_file : iface,
+            link_name ? link_name : "unknown",
+            socket_path,
+            window_sec);
 
     while (g_running) {
-        int ret = pcap_dispatch(g_pcap_handle, 64, packet_callback, (u_char *)&stats_ctx);
+        int ret = pcap_dispatch(g_pcap_handle, 64, packet_callback, (u_char *)&capture_ctx);
         stats_maybe_flush(&stats_ctx, time(NULL), 0);
         if (ret == -2) {
             break; /* pcap_breakloop */

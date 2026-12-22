@@ -6,11 +6,20 @@
 #include <netinet/tcp.h>
 #include <netinet/udp.h>
 #include <netinet/ip_icmp.h>
+#include <pcap/pcap.h>
 #include <stdio.h>
 #include <string.h>
 
 #define ETH_P_8021Q_TAG 0x8100
 #define ETH_P_IP_PROTO  0x0800
+#define SLL_HEADER_LEN  16U
+#define SLL2_HEADER_LEN 20U
+
+static uint16_t read_be16(const uint8_t *bytes) {
+    uint16_t value;
+    memcpy(&value, bytes, sizeof(value));
+    return ntohs(value);
+}
 
 const char *protocol_to_str(uint8_t proto) {
     switch (proto) {
@@ -33,24 +42,53 @@ void ip_to_str(uint32_t ip_net_order, char *buf, size_t len) {
     }
 }
 
-int parse_packet(const uint8_t *packet, uint32_t caplen, uint32_t wirelen, packet_meta_t *out) {
-    if (!packet || !out || caplen < sizeof(struct ether_header)) {
+int parse_packet(
+    const uint8_t *packet,
+    uint32_t caplen,
+    uint32_t wirelen,
+    int link_type,
+    packet_meta_t *out
+) {
+    if (!packet || !out) {
         return -1;
     }
 
     memset(out, 0, sizeof(*out));
     out->packet_len = wirelen > 0 ? wirelen : caplen;
 
-    const struct ether_header *eth = (const struct ether_header *)packet;
-    uint16_t eth_type = ntohs(eth->ether_type);
-    uint32_t offset = sizeof(struct ether_header);
+    uint16_t eth_type;
+    uint32_t offset;
+    if (link_type == DLT_EN10MB) {
+        if (caplen < sizeof(struct ether_header)) {
+            return -1;
+        }
+        const struct ether_header *eth = (const struct ether_header *)packet;
+        eth_type = ntohs(eth->ether_type);
+        offset = sizeof(struct ether_header);
+    } else if (link_type == DLT_LINUX_SLL) {
+        if (caplen < SLL_HEADER_LEN) {
+            return -1;
+        }
+        eth_type = read_be16(packet + 14);
+        offset = SLL_HEADER_LEN;
+#ifdef DLT_LINUX_SLL2
+    } else if (link_type == DLT_LINUX_SLL2) {
+        if (caplen < SLL2_HEADER_LEN) {
+            return -1;
+        }
+        eth_type = read_be16(packet);
+        offset = SLL2_HEADER_LEN;
+#endif
+    } else {
+        return -1;
+    }
 
     /* Handle single 802.1Q VLAN tag if present */
     if (eth_type == ETH_P_8021Q_TAG) {
         if (caplen < offset + 4) {
             return -1;
         }
-        eth_type = ntohs(*(const uint16_t *)(packet + offset + 2));
+        eth_type = read_be16(packet + offset + 2);
         offset += 4;
     }
 

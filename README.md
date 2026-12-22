@@ -43,9 +43,14 @@ cmake --build src/c_engine/build
 # Start backend + Streamlit dashboard
 bash scripts/start.sh
 
+# In another terminal, capture IPv4 traffic across all Linux interfaces (requires root/CAP_NET_RAW)
+sudo ./src/c_engine/build/ai_firewall_engine -i any -s /tmp/ai_firewall.sock -w 1
+
 # Run C packet engine against loopback (requires CAP_NET_RAW / root) or offline pcap
 sudo ./src/c_engine/build/ai_firewall_engine -i lo -s /tmp/ai_firewall.sock -w 5
 ```
+
+The C engine supports Linux cooked capture formats used by `-i any`; IPv6 packet parsing is not currently supported.
 
 ## Tests
 ```bash

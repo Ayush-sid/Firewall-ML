@@ -20,3 +20,18 @@ target_include_directories(ai_firewall_engine PRIVATE
 
 target_compile_options(ai_firewall_engine PRIVATE -Wall -Wextra -O2)
 target_link_libraries(ai_firewall_engine PRIVATE ${PCAP_LIBRARY})
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(test_packet_parser
+        tests/test_packet_parser.c
+        packet_parser.c
+    )
+    target_include_directories(test_packet_parser PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${PCAP_INCLUDE_DIR}
+    )
+    target_compile_options(test_packet_parser PRIVATE -Wall -Wextra)
+    target_link_libraries(test_packet_parser PRIVATE ${PCAP_LIBRARY})
+    add_test(NAME packet_parser COMMAND test_packet_parser)
+endif()

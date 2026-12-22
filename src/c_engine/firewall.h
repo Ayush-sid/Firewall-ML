@@ -59,7 +59,13 @@ typedef struct {
 } traffic_stats_ctx_t;
 
 /* packet_parser.c */
-int parse_packet(const uint8_t *packet, uint32_t caplen, uint32_t wirelen, packet_meta_t *out);
+int parse_packet(
+    const uint8_t *packet,
+    uint32_t caplen,
+    uint32_t wirelen,
+    int link_type,
+    packet_meta_t *out
+);
 const char *protocol_to_str(uint8_t proto);
 void ip_to_str(uint32_t ip_net_order, char *buf, size_t len);
 

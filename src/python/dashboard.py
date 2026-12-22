@@ -27,6 +27,7 @@ def load_config() -> Dict[str, Any]:
     return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
 
 
+@st.cache_resource(scope="session")
 def get_resources() -> tuple[Dict[str, Any], FirewallDatabase, HybridMLModels, NftablesFirewall]:
     config = load_config()
     db = FirewallDatabase(config.get("database", {}).get("path", "data/firewall.db"))
@@ -42,9 +43,10 @@ def get_resources() -> tuple[Dict[str, Any], FirewallDatabase, HybridMLModels, N
     return config, db, ml_models, firewall
 
 
+@st.fragment(run_every=5)
 def main() -> None:
-    st.set_page_config(page_title="AI-Based Network Firewall", layout="wide")
     st.title("AI-Based Network Firewall")
+    st.caption("Dashboard data refreshes automatically every 5 seconds.")
 
     config, db, ml_models, firewall = get_resources()
     alert_only = config.get("firewall", {}).get("alert_only", True)
@@ -397,4 +399,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    st.set_page_config(page_title="AI-Based Network Firewall", layout="wide")
     main()
