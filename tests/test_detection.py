@@ -125,6 +125,46 @@ def test_syn_flood_detection(tmp_path: Path) -> None:
     assert verdict["should_block"] is True
 
 
+def test_high_rate_udp_is_classified_as_volumetric_flood(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path)
+    detector = HybridDetectionEngine(cfg)
+    udp_event = base_event(
+        src_ip="192.168.10.88",
+        protocol="UDP",
+        packet_count=21000,
+        syn_count=0,
+        ack_count=0,
+        bytes=31_250_000,
+        packet_rate=4200.0,
+        byte_rate=6_250_000.0,
+        syn_rate=0.0,
+    )
+
+    verdict = detector.evaluate(udp_event)
+
+    assert verdict["layers"]["signature"]["triggered"] is True
+    assert verdict["attack_category"] == "VolumetricFlood"
+    assert verdict["should_alert"] is True
+
+
+def test_udp_below_volume_threshold_does_not_match_signature(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path)
+    detector = HybridDetectionEngine(cfg)
+
+    verdict = detector.evaluate(
+        base_event(
+            protocol="UDP",
+            syn_count=0,
+            ack_count=0,
+            bytes=2_000_000,
+            byte_rate=400_000.0,
+            syn_rate=0.0,
+        )
+    )
+
+    assert verdict["layers"]["signature"]["triggered"] is False
+
+
 def test_reputation_threat_intel_match(tmp_path: Path) -> None:
     cfg = make_test_config(tmp_path)
     detector = HybridDetectionEngine(cfg)

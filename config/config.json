@@ -22,7 +22,8 @@
       "port_scan_unique_ports_threshold": 10,
       "syn_flood_syn_threshold": 50,
       "syn_flood_ack_ratio_max": 0.25,
-      "icmp_flood_packet_threshold": 150
+      "icmp_flood_packet_threshold": 150,
+      "udp_volumetric_byte_rate_threshold": 500000.0
     },
     "statistical": {
       "packet_rate_threshold": 100.0,

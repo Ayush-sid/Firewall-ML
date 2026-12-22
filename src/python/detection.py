@@ -148,6 +148,9 @@ class HybridDetectionEngine:
         syn_thresh = int(self.sig_cfg.get("syn_flood_syn_threshold", 50))
         syn_ack_max = float(self.sig_cfg.get("syn_flood_ack_ratio_max", 0.25))
         icmp_thresh = int(self.sig_cfg.get("icmp_flood_packet_threshold", 150))
+        udp_byte_rate_thresh = float(
+            self.sig_cfg.get("udp_volumetric_byte_rate_threshold", 500000.0)
+        )
 
         matched_rules: List[str] = []
         category = "Benign"
@@ -169,6 +172,21 @@ class HybridDetectionEngine:
                 if category == "Benign":
                     category = "SYNFlood"
                 score = max(score, min(1.0, 0.8 + 0.002 * (syn_count - syn_thresh)))
+
+        if protocol == "UDP":
+            win_sec = max(float(event.get("window_sec", 5.0)), 0.1)
+            byte_rate = float(event.get("byte_rate", float(event["bytes"]) / win_sec))
+            if byte_rate >= udp_byte_rate_thresh:
+                matched_rules.append(
+                    f"UDP volumetric signature: byte rate {byte_rate:.0f} B/s "
+                    f">= {udp_byte_rate_thresh:.0f} B/s"
+                )
+                if category == "Benign":
+                    category = "VolumetricFlood"
+                score = max(
+                    score,
+                    min(1.0, 0.75 + 0.02 * (byte_rate / udp_byte_rate_thresh - 1.0)),
+                )
 
         if protocol == "ICMP" and pkt_count >= icmp_thresh:
             matched_rules.append(

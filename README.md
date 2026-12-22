@@ -6,7 +6,7 @@ Hybrid **C + Python** Linux network firewall MVP combining `libpcap` packet capt
 
 - **C Packet Engine (`src/c_engine/`)**: Captures IPv4 packets via `libpcap`, parses Ethernet/IPv4/TCP/UDP/ICMP headers, aggregates flow windows (`packet_count`, `bytes`, `syn_count`, `ack_count`, `unique_dst_ports`, traffic rates), and streams JSONL events over a Unix Domain Socket (`/tmp/ai_firewall.sock`).
 - **6-Layer Hybrid Detection Engine (`src/python/detection.py`, `src/python/anomaly_detector.py`)**:
-  1. **Signature detection**: Python rules for port scans, SYN floods, and ICMP floods.
+  1. **Signature detection**: Python rules for port scans, SYN floods, ICMP floods, and high-rate UDP volumetric traffic.
   2. **Statistical detection**: Rate thresholds and rolling z-score outlier checks.
   3. **Anomaly detection**: `scikit-learn` `IsolationForest` (suspiciousness signal, never standalone auto-block proof).
   4. **Classification**: `RandomForestClassifier` / `XGBClassifier` categorizing `Benign`, `PortScan`, `SYNFlood`, `VolumetricFlood`, and `Anomalous`.
@@ -43,7 +43,8 @@ cmake --build src/c_engine/build
 # Start backend + Streamlit dashboard
 bash scripts/start.sh
 
-# In another terminal, capture IPv4 traffic across all Linux interfaces (requires root/CAP_NET_RAW)
+# In another terminal, capture IPv4 traffic across all Linux interfaces (requires root/CAP_NET_RAW).
+# Use `-i any` for LAN traffic; the packet engine otherwise defaults to loopback (`lo`).
 sudo ./src/c_engine/build/ai_firewall_engine -i any -s /tmp/ai_firewall.sock -w 1
 
 # Run C packet engine against loopback (requires CAP_NET_RAW / root) or offline pcap
