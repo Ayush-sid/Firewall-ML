@@ -291,11 +291,22 @@ def main() -> None:
 
         st.markdown("**Suggested IPs to Block (from Open Suspicious Alerts)**")
         active_ip_set = {b["ip"] for b in active_blocks}
+        fw_events_all = db.get_firewall_events(limit=500)
+        latest_block_time: Dict[str, float] = {}
+        for ev in fw_events_all:
+            if ev["action"] == "block" and ev["success"]:
+                ip_ev = ev["src_ip"]
+                ts_ev = float(ev["created_at"])
+                if ts_ev > latest_block_time.get(ip_ev, 0.0):
+                    latest_block_time[ip_ev] = ts_ev
+
         open_alerts_fw = db.get_alerts(status="open", limit=200)
         suggestions_map: Dict[str, Dict[str, Any]] = {}
         for a in open_alerts_fw:
             ip = a["src_ip"]
             if ip in active_ip_set or firewall.is_allowlisted(ip):
+                continue
+            if float(a["created_at"]) <= latest_block_time.get(ip, 0.0):
                 continue
             entry = suggestions_map.get(ip)
             score = float(a["hybrid_score"])
@@ -324,12 +335,16 @@ def main() -> None:
         if not suggestions:
             st.info("No suggested IPs to block right now.")
         else:
-            suggest_ttl = st.number_input(
+            sc_ttl, sc_perm = st.columns([2, 1])
+            suggest_ttl = sc_ttl.number_input(
                 "Suggested block TTL (seconds)",
                 min_value=30,
                 max_value=86400,
                 value=int(config.get("firewall", {}).get("block_duration_seconds", 300)),
                 key="suggest_ttl",
+            )
+            suggest_permanent = sc_perm.checkbox(
+                "Permanent (until unblocked)", value=False, key="suggest_permanent"
             )
             for s in suggestions:
                 sc1, sc2, sc3, sc4 = st.columns([2, 1, 3, 1])
@@ -340,8 +355,9 @@ def main() -> None:
                     res = firewall.block_ip(
                         s["src_ip"],
                         reason=f"suggested_block: {s['reason']}",
-                        duration_seconds=int(suggest_ttl),
+                        duration_seconds=None if suggest_permanent else int(suggest_ttl),
                         force_enforce=True,
+                        permanent=suggest_permanent,
                     )
                     st.info(f"Result: {res}")
                     st.rerun()
@@ -353,13 +369,15 @@ def main() -> None:
                 blk_ip = st.text_input("Block IP (IPv4)")
                 blk_reason = st.text_input("Reason", value="manual_admin_block")
                 blk_ttl = st.number_input("TTL (seconds)", min_value=30, max_value=86400, value=300)
+                blk_permanent = st.checkbox("Permanent (until unblocked)", value=False)
                 if st.form_submit_button("Block IP"):
                     if blk_ip.strip():
                         res = firewall.block_ip(
                             blk_ip.strip(),
                             reason=blk_reason,
-                            duration_seconds=int(blk_ttl),
+                            duration_seconds=None if blk_permanent else int(blk_ttl),
                             force_enforce=True,
+                            permanent=blk_permanent,
                         )
                         st.info(f"Result: {res}")
                         st.rerun()
@@ -373,16 +391,37 @@ def main() -> None:
                         st.info(f"Result: {res}")
                         st.rerun()
 
-        st.markdown("**Active Temporary Blocks**")
+        st.markdown("**Active Blocks (Temporary & Permanent)**")
         if active_blocks:
-            blocks_df = pd.DataFrame(active_blocks)
-            blocks_df["blocked_at"] = blocks_df["blocked_at"].map(
-                lambda ts: datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M:%S")
-            )
-            blocks_df["expires_at"] = blocks_df["expires_at"].map(
-                lambda ts: datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M:%S")
-            )
-            st.dataframe(blocks_df, use_container_width=True, hide_index=True)
+            h1, h2, h3, h4, h5, h6 = st.columns([2, 3, 2, 2, 1, 1])
+            h1.caption("IP")
+            h2.caption("Reason")
+            h3.caption("Blocked At")
+            h4.caption("Expires At")
+            h5.caption("TTL Left")
+            h6.caption("Action")
+            for b in active_blocks:
+                blocked_str = datetime.fromtimestamp(float(b["blocked_at"])).strftime(
+                    "%Y-%m-%d %H:%M:%S"
+                )
+                if b.get("permanent") or b.get("expires_at") is None:
+                    expires_str = "Permanent"
+                    ttl_str = "∞"
+                else:
+                    expires_str = datetime.fromtimestamp(float(b["expires_at"])).strftime(
+                        "%Y-%m-%d %H:%M:%S"
+                    )
+                    ttl_str = f"{b['remaining_seconds']}s"
+                bc1, bc2, bc3, bc4, bc5, bc6 = st.columns([2, 3, 2, 2, 1, 1])
+                bc1.markdown(f"**`{b['ip']}`**")
+                bc2.caption(b["reason"])
+                bc3.write(blocked_str)
+                bc4.write(expires_str)
+                bc5.write(ttl_str)
+                if bc6.button("Unblock", key=f"active_unblk_{b['ip']}"):
+                    res = firewall.unblock_ip(b["ip"], reason="manual_unblock")
+                    st.info(f"Result: {res}")
+                    st.rerun()
         else:
             st.info("No active blocks.")
 

@@ -79,3 +79,33 @@ def test_temporary_block_expiry_and_manual_unblock(tmp_path: Path) -> None:
     assert "expire_unblock" in actions
     assert "unblock" in actions
     db.close()
+
+
+def test_permanent_block_never_expires_until_unblocked(tmp_path: Path) -> None:
+    cfg = make_fw_config(tmp_path, alert_only=False)
+    db = FirewallDatabase(cfg["database"]["path"])
+    fw = NftablesFirewall(cfg, db=db)
+
+    blk = fw.block_ip("198.51.100.99", reason="repeat_offender", permanent=True)
+    assert blk["blocked"] is True
+    assert blk["permanent"] is True
+    assert blk["expires_at"] is None
+
+    # Far future expiry sweep must NOT remove a permanent block
+    expired = fw.expire_blocks(now=time.time() + 10_000_000)
+    assert expired == []
+
+    # Reconstruct from a fresh instance (simulating Streamlit rerun / restart)
+    fw2 = NftablesFirewall(cfg, db=db)
+    active = fw2.get_active_blocks()
+    assert len(active) == 1
+    assert active[0]["ip"] == "198.51.100.99"
+    assert active[0]["permanent"] is True
+    assert active[0]["expires_at"] is None
+    assert active[0]["remaining_seconds"] is None
+
+    # Only manual unblock removes it
+    unblk = fw2.unblock_ip("198.51.100.99", reason="manual_unblock")
+    assert unblk["unblocked"] is True
+    assert fw2.get_active_blocks() == []
+    db.close()

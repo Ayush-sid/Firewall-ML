@@ -22,6 +22,10 @@ src/c_engine/build/
 *.log
 /tmp/ai_firewall.sock
 
+# Secrets / SSH keys
+ssh_key
+ssh_key.pub
+
 # IDE / OS
 .vscode/
 .idea/

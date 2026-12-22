@@ -178,8 +178,9 @@ class NftablesFirewall:
         reason: str,
         duration_seconds: Optional[int] = None,
         force_enforce: bool = False,
+        permanent: bool = False,
     ) -> Dict[str, Any]:
-        """Temporarily block an IP address if allowed by safety policy and mode."""
+        """Block an IP address temporarily (with TTL) or permanently until unblocked."""
         with self._lock:
             if self.is_allowlisted(ip_str):
                 self._log_event(
@@ -193,8 +194,33 @@ class NftablesFirewall:
                 )
                 return {"action": "skip_alert_only", "blocked": False, "ip": ip_str}
 
-            ttl = int(duration_seconds or self.block_duration_seconds)
-            expires_at = time.time() + ttl
+            if permanent:
+                expires_at: Optional[float] = None
+                element_args = [
+                    "add",
+                    "element",
+                    "inet",
+                    self.table_name,
+                    self.set_name,
+                    "{",
+                    ip_str,
+                    "}",
+                ]
+            else:
+                ttl = int(duration_seconds or self.block_duration_seconds)
+                expires_at = time.time() + ttl
+                element_args = [
+                    "add",
+                    "element",
+                    "inet",
+                    self.table_name,
+                    self.set_name,
+                    "{",
+                    ip_str,
+                    "timeout",
+                    f"{ttl}s",
+                    "}",
+                ]
 
             init_res = self.ensure_table_and_chain()
             if not init_res["ok"]:
@@ -213,26 +239,14 @@ class NftablesFirewall:
                     "detail": init_res.get("detail", ""),
                 }
 
-            res = self._run_nft(
-                [
-                    "add",
-                    "element",
-                    "inet",
-                    self.table_name,
-                    self.set_name,
-                    "{",
-                    ip_str,
-                    "timeout",
-                    f"{ttl}s",
-                    "}",
-                ]
-            )
+            res = self._run_nft(element_args)
             if res["ok"]:
                 self._active_blocks[ip_str] = {
                     "ip": ip_str,
                     "reason": reason,
                     "blocked_at": time.time(),
                     "expires_at": expires_at,
+                    "permanent": permanent,
                     "simulated": res.get("simulated", False),
                 }
                 self._log_event(
@@ -248,6 +262,7 @@ class NftablesFirewall:
                     "blocked": True,
                     "ip": ip_str,
                     "expires_at": expires_at,
+                    "permanent": permanent,
                     "simulated": res.get("simulated", False),
                 }
 
@@ -280,7 +295,8 @@ class NftablesFirewall:
         expired_ips: List[str] = []
         with self._lock:
             for ip_str, info in list(self._active_blocks.items()):
-                if info["expires_at"] <= current:
+                exp = info.get("expires_at")
+                if exp is not None and exp <= current:
                     self.unblock_ip(ip_str, reason="expired")
                     expired_ips.append(ip_str)
         return expired_ips
@@ -302,22 +318,31 @@ class NftablesFirewall:
                             latest_by_ip[ip] = ev
                 for ip, ev in latest_by_ip.items():
                     exp = ev.get("expires_at")
-                    if ev["action"] == "block" and exp is not None and float(exp) > now:
+                    if ev["action"] == "block" and (exp is None or float(exp) > now):
                         merged[ip] = {
                             "ip": ip,
                             "reason": ev["reason"],
                             "blocked_at": float(ev["created_at"]),
-                            "expires_at": float(exp),
+                            "expires_at": None if exp is None else float(exp),
+                            "permanent": exp is None,
                             "simulated": "dry_run" in str(ev.get("details", "")),
                         }
 
             for ip, info in self._active_blocks.items():
-                if info["expires_at"] > now:
+                exp = info.get("expires_at")
+                if exp is None or exp > now:
                     merged[ip] = dict(info)
 
             result: List[Dict[str, Any]] = []
             for info in merged.values():
                 item = dict(info)
-                item["remaining_seconds"] = max(0, int(info["expires_at"] - now))
+                exp = item.get("expires_at")
+                item["permanent"] = exp is None
+                item["remaining_seconds"] = (
+                    None if exp is None else max(0, int(exp - now))
+                )
                 result.append(item)
-            return sorted(result, key=lambda x: x["expires_at"], reverse=True)
+            return sorted(
+                result,
+                key=lambda x: (x["expires_at"] is not None, -(x["expires_at"] or 0.0), -x["blocked_at"]),
+            )
